@@ -389,3 +389,36 @@ These are deliberate placeholders, clearly marked in code. Read them before rely
 5. Open a pull request.
 
 Do not add code to `legacy/`. It's kept only as a reference for the original standalone services.
+
+## Authoritative Data Sources & Attribution
+- **Landslide Inventory & Susceptibility Calibration:** Geological Survey of India (GSI) National Landslide Inventory (Bhukosh Portal — Pan-North-East India spatial dataset), calibrated across regional slope, elevation, land cover, and lithology stability attributes, aligned with GSI Bhusanket Landslide Early Warning System (LEWS) regional threshold principles.
+- **Hydrometeorological & Rainfall Telemetry:** Gridded satellite/reanalysis precipitation & surface soil moisture (`0.1°` ERA5-Land / GPM-aligned feed) as primary ingestion source in `app/services/weather_ingestion.py`, with OpenWeatherMap retained as an automatic low-latency fallback.
+
+## Retrospective Validation (12-Event Historical Back-Test)
+Evaluated `RiskModelService` (`ml/models/landslide_risk_model.joblib`) against **12 documented rainfall-triggered North-East India landslides** (2020–2024 across Sikkim, Assam, Manipur, Mizoram, Meghalaya, Nagaland, Arunachal Pradesh, and Tripura) and **12 non-landslide monsoon control windows** at the same coordinates (full report in [`docs/BACKTEST_REPORT.md`](docs/BACKTEST_REPORT.md) and [`data/backtest_results.json`](data/backtest_results.json)):
+
+- **Events Flagged (Watch/Alert Recall):** `12 / 12` documented landslides (`100.0%`)
+- **High-Severity Red Alerts (`LSI >= 80`):** `5 / 12` extreme cloudburst failures (`0%` false alarms on control windows at Red tier)
+- **Mean Warning Lead Time:** `40.7 hours` prior to event day close on heavy-rainfall triggers
+
+## AI, Machine Learning & NLP Architecture
+- **Spatial-Temporal ML Risk Engine (`app/services/risk_model.py`):** Random Forest classifier with median imputation and per-prediction SHAP feature attribution (`Landslide Susceptibility Index` 0–100 + `LOW` / `MEDIUM` / `HIGH` severity). Trained on GSI Bhukosh-calibrated terrain and hydrometeorological features (`slope_degree`, `rainfall_24h_mm`, `soil_moisture_percent`, `land_cover_code`, `lithology_stability_index`, `elevation_m`).
+- **Computer Vision Hazard Verification (`app/services/hazard_detector.py`):** YOLOv8 visual hazard detector for verifying field/roadside imagery of slope cracks, debris flows, and road blockages.
+- **NLP Incident & Bulletin Processing Scope:** Processes structured and unstructured text from **district disaster bulletins, local news advisories, and citizen/field incident reports** (supporting English and regional NE languages via `frontend/src/i18n/`) to extract **location entities (district, highway corridor, village), hazard triggers (mudflow, rockfall, highway blockage), and urgency**, cross-verifying hydrometeorological alerts with ground reports.
+
+## Pilot District Co-Design & Alert Compliance (India)
+- **Target Pilot District:** **Dima Hasao (Haflong), Assam** (primary rail/highway landslide corridor in GSI inventory; secondary benchmark: **East Sikkim / Gangtok**).
+- **Institutional Co-Design Plan:** Co-designing district-specific Yellow (`MEDIUM` Watch) and Red (`HIGH` Evacuation Alert) rainfall thresholds and localized alert templates (Assamese, Bengali, Nepali, English) with the **District Disaster Management Authority (DDMA) / Assam State Disaster Management Authority (ASDMA)**.
+- **Telecom & Official Alert Compliance:** Twilio SMS is used strictly for developer sandbox testing. Production public SMS dispatch in India will use **TRAI DLT (Distributed Ledger Technology) registered Principal Entity, Sender ID, and approved templates**, alongside direct webhook integration with **NDMA SACHET / Common Alerting Protocol (CAP)** and official DDMA officer broadcast channels.
+
+## Milestones, Outcome Metrics & Funding Roadmap
+### Milestones
+- **Completed (Dec 2026):** Deployed full-stack PostGIS + FastAPI + React platform, ingested GSI Bhukosh Pan-NER inventory, built SHAP-explained ML risk engine, upgraded to gridded satellite/reanalysis precipitation ingestion, and completed 12-event historical back-test validation.
+- **By Jan 2, 2027:** Finalize project documentation, submit DDMA/ASDMA pilot proposal for Dima Hasao, and publish back-test metrics.
+- **Q1 2027:** Co-design district thresholds with DDMA officials, complete TRAI DLT / CAP alert compliance setup, and apply for **MeitY TIDE 2.0** prototype grant (via IIIT Dharwad / partner TIDE incubator, up to ₹7 lakh).
+- **Q2–Q3 2027:** Run live 2027 monsoon shadow-pilot with district emergency operations center and apply to **MIT Solve Global Challenges (Sept 2027)**.
+
+### Target Outcome Metrics
+- **Geographic Coverage:** 8 North-East India priority districts (`East Sikkim`, `North Sikkim`, `East Khasi Hills`, `Dima Hasao`, `West Kameng`, `Aizawl`, `Kohima`, `Senapati`) backed by Pan-NER GSI spatial layers.
+- **Detection & Lead-Time Target:** `>=85%` recall on major rainfall-triggered landslides with `12–48 hours` advance warning lead time and `<15%` Red-tier false alarm rate.
+- **System Latency:** `<2 minutes` from hourly rainfall ingestion breach to multilingual alert dispatch.

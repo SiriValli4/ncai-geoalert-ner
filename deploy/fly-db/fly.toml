@@ -1,0 +1,25 @@
+# Self-run PostGIS on a Fly Machine with a volume. Private: no public ports, reachable from
+# other apps in the same Fly org at geoalert-ner-siri-db.internal:5432.
+# You own backups and upgrades (see docs/deploy-fly.md).
+app = "geoalert-ner-siri-db"
+primary_region = "sin"
+
+[build]
+  image = "postgis/postgis:16-3.4"
+
+[env]
+  POSTGRES_DB = "geoalert"
+  POSTGRES_USER = "geoalert"
+  # A fresh volume contains lost+found, which makes initdb refuse the mount root.
+  PGDATA = "/var/lib/postgresql/data/pgdata"
+  # Secret: POSTGRES_PASSWORD (fly secrets set --stage)
+
+[mounts]
+  source = "pgdata"
+  destination = "/var/lib/postgresql/data"
+
+# No [http_service] / [[services]] on purpose: nothing is exposed to the internet.
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

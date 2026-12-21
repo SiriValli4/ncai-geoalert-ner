@@ -6,10 +6,11 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import time
 from dataclasses import dataclass
 from typing import Literal
+
+from app.core.config import settings
 
 RoleName = Literal["CITIZEN", "DISTRICT_OFFICER", "SDMA_ADMIN"]
 ROLE_LEVEL: dict[RoleName, int] = {
@@ -66,7 +67,7 @@ PILOT_USERS: dict[str, PilotUser] = {
 
 
 def _secret_key() -> bytes:
-    raw = os.getenv("JWT_SECRET_KEY", "geoalert-ner-pilot-2026-secret-key")
+    raw = settings.JWT_SECRET_KEY.get_secret_value() or "geoalert-ner-pilot-2026-secret-key"
     return raw.encode("utf-8")
 
 

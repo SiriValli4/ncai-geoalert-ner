@@ -1,0 +1,50 @@
+# GeoAlert NER API on Fly.io. See docs/deploy-fly.md for the full runbook.
+# App names are global on Fly: if "geoalert-ner-siri-api" is taken, rename it here and in
+# deploy/fly-db/fly.toml, frontend/fly.toml and the DATABASE_URL / CORS_ORIGINS secrets.
+app = "geoalert-ner-siri-api"
+primary_region = "sin"   # Singapore (closest Fly region to NE India; Mumbai is not offered)
+
+[build]
+  dockerfile = "Dockerfile"
+  [build.args]
+    # risk = RandomForest only (small image). Use "risk,vision" for YOLO photo verification,
+    # and raise the VM memory to 2gb+.
+    EXTRAS = "risk"
+
+[env]
+  ENVIRONMENT = "production"
+  RISK_MODEL_PATH = "/srv/ml/models/landslide_risk_model.joblib"
+  HAZARD_MODEL_PATH = "/srv/ml/models/hazard_yolov8_demo.pt"
+  # Photos and alert history live on the volume so they survive deploys.
+  MEDIA_DIR = "/srv/state/media"
+  ALERT_HISTORY_PATH = "/srv/state/alert_history.json"
+  # Secrets (fly secrets set): DATABASE_URL, JWT_SECRET_KEY, CORS_ORIGINS,
+  # OPENWEATHER_API_KEY, SMS_PROVIDER, TWILIO_*.
+
+[deploy]
+  # Runs in a throwaway machine before new instances start; a failed migration aborts the deploy.
+  release_command = "alembic upgrade head"
+
+[mounts]
+  source = "api_state"
+  destination = "/srv/state"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  # The weather scheduler runs inside this process, so the machine must never stop, and
+  # a second machine would double-ingest (and cannot share the volume). Keep exactly one.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/v1/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "90s"   # models load at startup
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

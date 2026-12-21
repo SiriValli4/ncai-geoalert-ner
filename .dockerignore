@@ -12,6 +12,11 @@ legacy
 data
 media
 runs
-ml/models
 tests
 *.md
+*.tif
+*.pt
+!ml/models/*.pt
+.pytest_cache
+.ruff_cache
+.mypy_cache

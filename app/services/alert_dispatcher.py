@@ -1,4 +1,4 @@
-"""Tiered emergency alert dispatcher with 10-language Internet -> SMS (Twilio/Generic) -> USSD blackout fallback."""
+"""Tiered emergency alert dispatcher with 10-language Internet -> SMS (SMS provider/Generic) -> USSD blackout fallback."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from typing import Any, Literal
 import httpx
 from dotenv import load_dotenv
 
-from app.core.config import PROJECT_ROOT
+from app.core.config import PROJECT_ROOT, settings
+from app.services.sms import send_sms, sms_enabled
 
 load_dotenv(PROJECT_ROOT / ".env", override=True)
 
@@ -120,18 +121,15 @@ def format_localized_sms(
 
 
 class AlertDispatcherService:
-    """Executes tiered failover: Internet Webhook -> Twilio/Generic SMS -> USSD string."""
+    """Executes tiered failover: Internet Webhook -> SMS provider/Generic SMS -> USSD string."""
 
     def __init__(self) -> None:
         load_dotenv(PROJECT_ROOT / ".env", override=True)
         self.webhook_url = os.getenv("ALERT_WEBHOOK_URL", "").strip()
-        self.twilio_sid = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
-        self.twilio_token = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
-        self.twilio_from = os.getenv("TWILIO_FROM_NUMBER", "").strip()
         self.default_recipient = os.getenv("ALERT_DEFAULT_RECIPIENT", "").strip()
         self.sms_api_url = os.getenv("SMS_GATEWAY_URL", "").strip()
         self.sms_api_key = os.getenv("SMS_GATEWAY_API_KEY", "").strip()
-        self._history_file: Path = PROJECT_ROOT / "data" / "alert_history.json"
+        self._history_file: Path = settings.ALERT_HISTORY_PATH
         self.history: list[dict[str, Any]] = self._load_history()
 
     def _load_history(self) -> list[dict[str, Any]]:
@@ -152,27 +150,6 @@ class AlertDispatcherService:
             )
         except Exception as exc:
             logger.warning("Could not persist alert history: %s", exc)
-
-    @property
-    def _twilio_configured(self) -> bool:
-        return bool(self.twilio_sid and self.twilio_token and self.twilio_from)
-
-    async def _send_twilio_sms(self, to_number: str, body: str) -> str:
-        """Send an SMS via Twilio's REST API using httpx Basic Auth. Returns message SID."""
-        url = f"https://api.twilio.com/2010-04-01/Accounts/{self.twilio_sid}/Messages.json"
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await client.post(
-                url,
-                auth=(self.twilio_sid, self.twilio_token),
-                data={
-                    "To": to_number,
-                    "From": self.twilio_from,
-                    "Body": body,
-                },
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            return str(payload.get("sid", "SM_SENT"))
 
     async def dispatch(
         self,
@@ -242,20 +219,17 @@ class AlertDispatcherService:
             reason = "SIMULATED_BLACKOUT" if simulate_blackout else "UNCONFIGURED"
             attempts.append({"channel": "INTERNET_WEBHOOK", "status": f"SKIPPED ({reason})"})
 
-        # Tier 2: Cellular SMS Gateway (Twilio Native -> Generic HTTP SMS)
-        if not delivered and not simulate_blackout and self._twilio_configured:
+        # Tier 2: Cellular SMS Gateway (provider from SMS_PROVIDER -> generic HTTP SMS)
+        if not delivered and not simulate_blackout and sms_enabled():
             try:
-                msg_sid = await self._send_twilio_sms(target_phone, sms_text)
+                msg_id = await send_sms(target_phone, sms_text)
                 channel_used = "SMS_GATEWAY"
                 delivered = True
-                attempts.append({"channel": "SMS_GATEWAY", "status": f"TWILIO_SENT ({msg_sid})"})
-            except httpx.HTTPStatusError as exc:
-                logger.error("Twilio HTTP %s: %s", exc.response.status_code, exc.response.text)
                 attempts.append(
-                    {"channel": "SMS_GATEWAY", "status": f"TWILIO_HTTP_{exc.response.status_code}"}
+                    {"channel": "SMS_GATEWAY", "status": f"{settings.SMS_PROVIDER.upper()}_SENT ({msg_id})"}
                 )
             except Exception as exc:
-                logger.error("Twilio dispatch failed: %s", exc)
+                logger.error("SMS dispatch failed: %s", exc)
                 attempts.append({"channel": "SMS_GATEWAY", "status": f"FAILED ({type(exc).__name__})"})
         elif not delivered and not simulate_blackout and self.sms_api_url:
             try:

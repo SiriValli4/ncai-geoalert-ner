@@ -1,0 +1,21 @@
+# GeoAlert NER dashboard on Fly.io (static files behind nginx). See docs/deploy-fly.md.
+app = "geoalert-ner-siri-web"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+  [build.args]
+    # Must be the API's public URL. Changing it requires a rebuild (fly deploy).
+    REACT_APP_API_BASE_URL = "https://geoalert-ner-siri-api.fly.dev/api/v1"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Stateless: safe to scale to zero (a cold start takes a couple of seconds).
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

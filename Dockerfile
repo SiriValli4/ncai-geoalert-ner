@@ -36,11 +36,15 @@ RUN useradd --create-home --uid 10001 appuser
 COPY --chown=appuser:appuser app ./app
 COPY --chown=appuser:appuser alembic ./alembic
 COPY --chown=appuser:appuser alembic.ini ./
-# Model weights are mounted at runtime (see docker-compose.yml) or baked in by
-# uncommenting the next line. Keeping them out of the image keeps builds fast.
-# COPY --chown=appuser:appuser ml/models ./ml/models
+# Model weights (~40 MB) are baked in so the image runs anywhere (Fly has no bind mounts).
+# docker-compose still overrides this path with a read-only mount.
+COPY --chown=appuser:appuser ml/models ./ml/models
 RUN mkdir -p media && chown appuser:appuser media
-USER appuser
+# Start as root only so the entrypoint can chown a freshly attached volume (Fly volumes
+# mount root-owned), then it drops to appuser before running anything.
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+ENTRYPOINT ["docker-entrypoint.sh"]
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \

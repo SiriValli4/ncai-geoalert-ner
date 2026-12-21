@@ -57,6 +57,19 @@ class Settings(BaseSettings):
     HAZARD_CONF_DEFAULT: float = Field(0.25, ge=0.0, le=1.0)
     HAZARD_MAX_DIM: int = 1280
 
+    # --- SMS ---------------------------------------------------------------
+    # none = SMS tier skipped, mock = log only, twilio = real send. India needs DLT
+    # registration for real delivery; Twilio trial only reaches verified numbers.
+    SMS_PROVIDER: Literal["none", "mock", "twilio"] = "none"
+    TWILIO_ACCOUNT_SID: str = ""
+    TWILIO_AUTH_TOKEN: str = ""
+    TWILIO_FROM_NUMBER: str = ""
+
+    # --- Auth / persistence ------------------------------------------------
+    # HMAC key for role tokens. Required when ENVIRONMENT=production (see validator below).
+    JWT_SECRET_KEY: SecretStr = SecretStr("")
+    ALERT_HISTORY_PATH: Path = Path("data/alert_history.json")
+
     # --- Uploads -----------------------------------------------------------
     MAX_UPLOAD_MB: float = 15
     MEDIA_DIR: Path = Path("media")
@@ -118,6 +131,13 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _require_jwt_secret_in_production(self) -> Settings:
+        # security.py falls back to a public default key; tokens signed with it are forgeable.
+        if self.is_production and not self.JWT_SECRET_KEY.get_secret_value():
+            raise ValueError("JWT_SECRET_KEY must be set when ENVIRONMENT=production.")
+        return self
+
     @field_validator("WEATHER_TARGETS")
     @classmethod
     def _unique_target_names(cls, v: list[WeatherTarget]) -> list[WeatherTarget]:
@@ -140,6 +160,7 @@ class Settings(BaseSettings):
         "RISK_MODEL_PATH",
         "HAZARD_MODEL_PATH",
         "MEDIA_DIR",
+        "ALERT_HISTORY_PATH",
         "GIS_DIR",
         "ELEVATION_RASTER_PATH",
         "GEOLOGY_RASTER_PATH",
